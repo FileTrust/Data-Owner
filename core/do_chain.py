@@ -2004,7 +2004,7 @@ def submit_admission_failure_dispute(
         tx_receipt = send_signed_tx_receipt(
             fn, C.DO_ACCOUNT, f"[dispute] submitAdmissionFailureDispute vk={vk_address[:10]}..."
         )
-        if tx_receipt:
+        if tx_receipt and tx_receipt.status == 1:
             L.log(
                 f"[dispute] submitAdmissionFailureDispute submitted  vk={vk_address}  "
                 f"pc={payment_commitment[:18]}...  tx={tx_receipt.transactionHash.hex()}"
