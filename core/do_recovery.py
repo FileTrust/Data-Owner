@@ -41,6 +41,7 @@ from . import do_log as L
 from . import do_records as R
 from . import do_tx_manager as TM
 from . import do_txlog as TX
+from .ft_pre_context import read_pre_context, original_pre_contract
 from .do_v2_crypto import (
     BABY_G,
     BABY_L,
@@ -432,9 +433,9 @@ def _request_id_from_receipt(receipt) -> int | None:
 def wait_for_partials(request_id: int, required_t: int,
                       attempts: int = PARTIAL_ATTEMPTS,
                       delay: float = PARTIAL_DELAY_SECONDS,
-                      on_progress=None) -> list[dict]:
+                      on_progress=None, protocol=None) -> list[dict]:
     """Wait until enough guardians have answered, then return their partials."""
-    telg = C.telg_v2
+    telg = protocol if protocol is not None else C.telg_v2
     if telg is None:
         raise RecoveryError("this install is not configured for the V2 key scheme")
     for attempt in range(1, attempts + 1):
@@ -992,8 +993,6 @@ def recover_file(file_id, on_step=None, batch_id: int | None = None,
 
     step("checking the policy on chain")
     batch = batch_for(file_id, batch_id, upload_id)
-    if not batch["cidIndices"]:
-        raise RecoveryError("that upload has no pieces recorded on chain")
 
     step("allowing myself to read my own file")
     allow_self(file_id)
@@ -1014,11 +1013,27 @@ def recover_file(file_id, on_step=None, batch_id: int | None = None,
                      upload_id=batch["uploadInstanceId"])
         L.log(f"[Recovery] request id {request_id}")
 
-    needed = guardian_threshold(file_id)
+    supported, context = read_pre_context(C.acl, C.dv, request_id)
+    protocol = C.telg_v2
+    if supported:
+        if context is None:
+            raise RecoveryError('the request has not been funded and admitted')
+        request = C.dv.functions.getAccessRequest(int(request_id)).call()
+        if (not request[0] or bytes(request[1]) != _file_id_bytes(file_id)
+                or int(request[3]) != int(batch['batchId']) or int(request[6]) != int(context['epoch'])):
+            raise RecoveryError('the funded request belongs to a different recovery context')
+        batch['cidIndices'] = [int(index) for index in request[9]]
+        needed = int(context['threshold'])
+        protocol = original_pre_contract(C.telg_v2, C.acl, C.dv, context)
+    else:
+        needed = guardian_threshold(file_id)
+    if not batch['cidIndices']:
+        raise RecoveryError('that upload has no authenticated pieces recorded on chain')
     step(f"waiting for {needed} guardians to answer")
     partials = wait_for_partials(
         request_id, needed,
         on_progress=lambda have, need, _n: step(f"{have}/{need} guardians answered"),
+        protocol=protocol,
     )
     batch["guardianThreshold"] = needed
 
