@@ -2024,7 +2024,7 @@ def reconcile_escrows() -> None:
     A valid storage dispute whose escrow is not settled yet is settled first. An
     escrow no keeper claimed is taken back once its service end and the reclaim
     grace are over; VKEscrow decides, so one it would refuse (renewed, claimed,
-    refunded, never finalized) costs no transaction. An escrow claimed or refunded
+    refunded, or funding window still open) costs no transaction. An escrow claimed or refunded
     is closed and not looked at again.
     """
     if C.vk_escrow is None:
@@ -3043,8 +3043,6 @@ def _deposit_escrow_from_quote_info(item: dict, quote_info: dict) -> str:
             C.vk_escrow.functions.maxRegistrationTimeoutSeconds().call()
         )
         chain_now = latest_chain_timestamp()
-        if transfer_deadline <= chain_now or transfer_deadline > chain_now + max_registration_timeout:
-            raise RuntimeError("signed transfer deadline is outside the escrow safety bounds")
         hybrid_mode = _hybrid_escrow_enabled()
         deposit_fn = "depositEscrowV2"
         deposit_value_wei = price_wei
@@ -3067,6 +3065,20 @@ def _deposit_escrow_from_quote_info(item: dict, quote_info: dict) -> str:
                 raise RuntimeError("existing escrow was deposited after the signed quote expired")
             if int(existing[10]) != transfer_deadline:
                 raise RuntimeError("existing escrow registration deadline does not match signed quote")
+            if int(existing[7]) > 0:
+                item["escrowPendingFinalize"] = False
+                item["escrowFundingState"] = "settled"
+                item["escrowDepositWei"] = int(existing[0])
+                item["escrowRecoveredOnChain"] = True
+                item["paymentCommitment"] = payment_commitment
+                return payment_commitment
+            if _record_bond_default(item, existing, chain_now):
+                item["escrowExpectedTotalWei"] = price_wei
+                item["escrowRecoveredOnChain"] = True
+                item["paymentCommitment"] = payment_commitment
+                if quote_info.get("registrationCommitment"):
+                    item["registrationCommitment"] = quote_info["registrationCommitment"]
+                return payment_commitment
             if int(existing[0]) < deposit_value_wei:
                 raise RuntimeError("existing escrow amount is below the durable quote requirement")
             if not hybrid_mode and not bool(existing[5]):
@@ -3080,6 +3092,9 @@ def _deposit_escrow_from_quote_info(item: dict, quote_info: dict) -> str:
                 item["registrationCommitment"] = quote_info["registrationCommitment"]
             L.log(f"[escrow] recovered existing deposit  pc={payment_commitment[:18]}...")
             return payment_commitment
+
+        if transfer_deadline <= chain_now or transfer_deadline > chain_now + max_registration_timeout:
+            raise RuntimeError("signed transfer deadline is outside the escrow safety bounds")
 
         if int(quote_info["quoteValidUntil"]) <= chain_now:
             raise RuntimeError(
@@ -3466,6 +3481,24 @@ def _deposit_escrow_from_quote(item: dict, quote: dict, file_size: int, service_
     return _deposit_escrow_from_quote_info(item, info)
 
 
+def _record_bond_default(item: dict, record, chain_now: int) -> bool:
+    """Record funding default, never proof entitlement or delivered payment."""
+    if bool(record[5]) or int(record[7]) > 0 or int(record[6]) <= 0 or chain_now <= int(record[6]):
+        return False
+    if not any(row.get("type") == "function" and row.get("name") == "supportsBondDefaultSettlement"
+               for row in C.vk_escrow.abi):
+        raise RuntimeError("expired bond requires its original deployment settlement support")
+    if C.vk_escrow.functions.supportsBondDefaultSettlement().call() is not True:
+        raise RuntimeError("deployment does not support default-bond settlement")
+    item["escrowPendingFinalize"] = False
+    item["escrowFundingState"] = "bond-default"
+    item["escrowDefaultBondWei"] = int(record[0])
+    item["escrowDepositWei"] = int(record[0])
+    item.pop("escrowFinalizeError", None)
+    L.log("[escrow] funding window missed; deposited bond awaits authorized settlement")
+    return True
+
+
 def _finalize_escrow_if_needed(item: dict) -> None:
     if C.vk_escrow is None:
         return
@@ -3475,12 +3508,23 @@ def _finalize_escrow_if_needed(item: dict) -> None:
     if not payment_commitment:
         return
     expected_total = int(item.get("escrowExpectedTotalWei", 0) or 0)
-    deposited_now = int(item.get("escrowDepositWei", 0) or 0)
-    remaining = expected_total - deposited_now
-    if remaining <= 0:
-        item["escrowPendingFinalize"] = False
-        return
     pc_bytes = bytes32_from_hex(payment_commitment, "paymentCommitment")
+    # Recover from the authoritative record, including a lost top-up response.
+    chain_now = latest_chain_timestamp()
+    record = C.vk_escrow.functions.escrows(pc_bytes).call()
+    if int(record[0]) <= 0 or C.w3.to_checksum_address(record[9]) != C.w3.to_checksum_address(C.DO):
+        raise RuntimeError("escrow finalization record does not belong to this depositor")
+    if int(record[7]) > 0 or bool(record[5]):
+        item["escrowPendingFinalize"] = False
+        item["escrowFundingState"] = "settled" if int(record[7]) > 0 else "funded"
+        item["escrowDepositWei"] = int(record[0])
+        item.pop("escrowFinalizeError", None)
+        return
+    if _record_bond_default(item, record, chain_now):
+        return
+    remaining = expected_total - int(record[0])
+    if remaining <= 0:
+        raise RuntimeError("unfinalized escrow has no remaining authorized quote amount")
     with TM.account_transaction_lock(C.DO), _escrow_tx_lock:
         nonce = TM.pending_nonce(C.w3, C.DO)
         gas_price = C.gas_price_wei()
