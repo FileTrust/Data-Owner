@@ -3522,6 +3522,15 @@ def _finalize_escrow_if_needed(item: dict) -> None:
         return
     if _record_bond_default(item, record, chain_now):
         return
+    if int(record[6]) > int(record[10]):
+        # B-02 extends funding, never the signed registration window. Reuse
+        # authoritative recovery classification before automatically topping up.
+        state, _, deadline = _registration_attempt_state({
+            "quoteInfo": {"registrationCommitment": item.get("registrationCommitment", "")},
+            "escrow": {"paymentCommitment": payment_commitment},
+        })
+        if state != "registered_on_time" or deadline != int(record[10]):
+            raise RuntimeError("bond top-up requires registration by the original deadline")
     remaining = expected_total - int(record[0])
     if remaining <= 0:
         raise RuntimeError("unfinalized escrow has no remaining authorized quote amount")

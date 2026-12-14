@@ -77,3 +77,30 @@ def test_expired_existing_bond_recovers_without_redepositing_or_extending_transf
   item={};assert vm._deposit_escrow_from_quote_info(item,quote)==quote['paymentCommitment']
  assert item['escrowFundingState']=='bond-default' and item['escrowDefaultBondWei']==100
  assert item['escrowRecoveredOnChain'];world.account.sign_transaction.assert_not_called()
+
+def test_b02_restart_after_registration_deadline_still_funds_within_original_funding_window(world):
+ world.record[6]=1500;world.record[10]=900
+ with patch.object(vm,'latest_chain_timestamp',return_value=901),patch.object(vm,'_registration_attempt_state',return_value=('registered_on_time','0x'+'31'*32,900)):
+  vm._finalize_escrow_if_needed(world.item)
+ fields=world.account.sign_transaction.call_args.args[0]
+ assert fields['value']==900 and fields['gas']==200000
+ assert not world.item['escrowPendingFinalize'];assert 'escrowDefaultBondWei' not in world.item
+
+def test_b02_delayed_recovery_after_actual_funding_cutoff_retains_original_bond_default(world):
+ world.record[6]=1500;world.record[10]=900
+ with patch.object(vm,'latest_chain_timestamp',return_value=1501):vm._finalize_escrow_if_needed(world.item)
+ assert world.item['escrowFundingState']=='bond-default'
+ assert world.item['escrowDefaultBondWei']==100;world.account.sign_transaction.assert_not_called()
+
+@pytest.mark.parametrize('state',['registered_late','expired_unregistered','unknown','waiting'])
+def test_b02_open_funding_window_never_waives_original_registration_deadline(world,state):
+ world.record[6]=1500;world.record[10]=900
+ with patch.object(vm,'latest_chain_timestamp',return_value=901),patch.object(vm,'_registration_attempt_state',return_value=(state,'',900)):
+  with pytest.raises(RuntimeError,match='original deadline'):vm._finalize_escrow_if_needed(world.item)
+ world.account.sign_transaction.assert_not_called();assert world.item['escrowPendingFinalize']
+
+def test_b02_registration_lookup_failure_preserves_restart_state_without_payment(world):
+ world.record[6]=1500;world.record[10]=900
+ with patch.object(vm,'latest_chain_timestamp',return_value=901),patch.object(vm,'_registration_attempt_state',side_effect=ConnectionError('temporary RPC failure')):
+  with pytest.raises(ConnectionError):vm._finalize_escrow_if_needed(world.item)
+ world.account.sign_transaction.assert_not_called();assert world.item['escrowPendingFinalize']
