@@ -77,8 +77,8 @@
     },
     "core/contracts/AccessControlFT.json": {
       "mode": 420,
-      "sha256": "6b3794fa591836b946219818b97f228fe8d85310653aa085696b9f8334deca92",
-      "size": 145705
+      "sha256": "ee7db29fd3c014ecf61909ea70a534d6f918a1e44695b352e3c61003216c4b70",
+      "size": 145704
     },
     "core/contracts/CapacityProofSC.json": {
       "mode": 420,
@@ -102,8 +102,8 @@
     },
     "core/contracts/GuardianShareProof.json": {
       "mode": 420,
-      "sha256": "1a696a99637b8eccaf1c6533bf356cd79814fa9ed30cbc4ff9a52d25060fc85a",
-      "size": 175298
+      "sha256": "75d485f5be50e496d982cd0919334e7912315873338ebf9b033d1c76e7e78815",
+      "size": 177809
     },
     "core/contracts/ReputationManager.json": {
       "mode": 420,
