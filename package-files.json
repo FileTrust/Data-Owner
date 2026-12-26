@@ -77,8 +77,8 @@
     },
     "core/contracts/AccessControlFT.json": {
       "mode": 420,
-      "sha256": "1adf24101ebb952b5e8924a54a2025d2f6b700204197a4ed003791de3619a6bc",
-      "size": 81436
+      "sha256": "6b3794fa591836b946219818b97f228fe8d85310653aa085696b9f8334deca92",
+      "size": 145705
     },
     "core/contracts/CapacityProofSC.json": {
       "mode": 420,
@@ -87,8 +87,8 @@
     },
     "core/contracts/DataVault.json": {
       "mode": 420,
-      "sha256": "de74937e94bbb7b094ca33a0fe5f8e3042fe9d5724d0f97d98950a091ebc0dc6",
-      "size": 132983
+      "sha256": "ab6e2f9b751562bfa60ed0607356e2c99f67535a1d4a01c368ff567b027788d5",
+      "size": 151606
     },
     "core/contracts/FileRegistrationSC.json": {
       "mode": 420,
@@ -102,8 +102,8 @@
     },
     "core/contracts/GuardianShareProof.json": {
       "mode": 420,
-      "sha256": "c39d41ff52c1f6e4bc59b5fcf64881f8c367c02152ba4b5fc04bbc910150d54a",
-      "size": 146591
+      "sha256": "1a696a99637b8eccaf1c6533bf356cd79814fa9ed30cbc4ff9a52d25060fc85a",
+      "size": 175298
     },
     "core/contracts/ReputationManager.json": {
       "mode": 420,
@@ -112,8 +112,8 @@
     },
     "core/contracts/RewardManager.json": {
       "mode": 420,
-      "sha256": "bbe4353dc86c88c37e131e7e75023a3e66b41a75425455f091ac57509e6a2548",
-      "size": 168183
+      "sha256": "91f46c93fa01c225738be03c4b864f3aea16e9529b3c3dfaca95ab4cc5ddca64",
+      "size": 173948
     },
     "core/contracts/StorageProofSC.json": {
       "mode": 420,
@@ -132,13 +132,13 @@
     },
     "core/contracts/TElGv2.json": {
       "mode": 420,
-      "sha256": "017eac984c1ab3d0fe5f98caf4c29fc8134a487971ee132eb3c1a5a9ab1d8800",
-      "size": 104685
+      "sha256": "f62d3c8c1e9a6c36cdb227863621c2296295b4516f9df082ac70c073aedb023d",
+      "size": 134942
     },
     "core/contracts/VKEscrow.json": {
       "mode": 420,
-      "sha256": "8984b9f7d7741ed3c3de82c027cb33c133cc023b5704ea04b021c1a422dc046b",
-      "size": 102626
+      "sha256": "75d8eb345a5ef7714ae284c5947f371fb6e05b2dd581e36ad950ddc09ec33f55",
+      "size": 130250
     },
     "core/contracts/VaultKeeperRegistry.json": {
       "mode": 420,
@@ -152,8 +152,8 @@
     },
     "core/contracts/recovery-v1/AccessControlFT.json": {
       "mode": 420,
-      "sha256": "10205bd99c2c0c321352958ede80a6a3119f61604ac3bf9c11179d0b053d5b98",
-      "size": 33873
+      "sha256": "deaa27852232ee8d1fee433869eee1e7095968ba0750948b3517fea9bdb05519",
+      "size": 46872
     },
     "core/contracts/recovery-v1/DkgAttemptController.json": {
       "mode": 420,
@@ -182,8 +182,8 @@
     },
     "core/contracts/recovery-v1/GuardianShareProof.json": {
       "mode": 420,
-      "sha256": "d9f4526fa4574dca8c62037255a53d9289f286a2570b9a7df94fc9e483cf5146",
-      "size": 51978
+      "sha256": "ee8fb5eb0c2df2f8729b348e259f7d2fc92f92959fb71fb621707cc13945a2bd",
+      "size": 56777
     },
     "core/contracts/recovery-v1/StakingManager.json": {
       "mode": 420,
@@ -202,13 +202,13 @@
     },
     "core/do_actions.py": {
       "mode": 420,
-      "sha256": "97582a286a585ec54abef850c254d094c09c8f70c13d3ef8126e142656687f07",
-      "size": 274433
+      "sha256": "3c4e1366bd684989bb5120dd0618aa1bf9ce0574d1bb1f79ad39525d663d698f",
+      "size": 275349
     },
     "core/do_chain.py": {
       "mode": 420,
-      "sha256": "9cba48ee68d6c6a7d9f2696f6ca3da39dc65b34b485f1f0706ebfc3b8f56158b",
-      "size": 91818
+      "sha256": "9908ba478434a8f577a0f8279752cc4673f23886e613e7dc0d4e5804005b6306",
+      "size": 91845
     },
     "core/do_config.py": {
       "mode": 420,
@@ -327,8 +327,8 @@
     },
     "core/do_recovery.py": {
       "mode": 420,
-      "sha256": "a281555bf73e6b7c78b58b4764bade42062aaad27449b1a9d8ea4b7331df9837",
-      "size": 51443
+      "sha256": "de425e24abdb6770e17915972b230a16aa954bab20829887d78eecdd40665a9b",
+      "size": 52370
     },
     "core/do_registration_evidence.py": {
       "mode": 420,
@@ -397,8 +397,8 @@
     },
     "core/do_vaultmesh.py": {
       "mode": 420,
-      "sha256": "07c626cccd1fa32728067e635310ccc841a153684e7bd8cec5ca05981cd087fc",
-      "size": 179457
+      "sha256": "282e8d7f1a99275c7b5be4dbe4d2c1bc14ffd7fed6e3c66c99f4c8defc138509",
+      "size": 182564
     },
     "core/ft_desktop_lifecycle.py": {
       "mode": 420,

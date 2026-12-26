@@ -1269,8 +1269,30 @@ def _dkg_gas_rows(guardian_count: int):
         _gas_row("Guardian", "guardian", "ZkDkgCoordinatorV2", "publishV2SharePublicKey", n, 215_819, "DKG share public keys"),
         _gas_row("Guardian", "guardian", "RewardManager", "claimRewards", n, 30_217, "DKG reward withdrawals"),
         _gas_row("DO", "data_owner", "ZkDkgCoordinatorV2", "finalizeV2Dkg", 1, 425_909, "DKG finalization"),
-        _gas_row("Guardian", "guardian", "GuardianShareProof", "registerAsGuardianForPolicy", n, 115_417, "DKG share custody registration"),
+        _guardian_custody_registration_gas_row(n),
     ]
+
+
+def _guardian_custody_registration_gas_row(guardian_count: int):
+    # Planning only: the matched M11 history fixtures reached 427,829 Gas.
+    # Round that plus the sender's existing 80,000 margin up to 510,000.
+    # The Guardian estimates its actual authorized call via RPC at submission;
+    # this display allowance is neither a transaction cap nor a service price.
+    allowance = 510_000
+    row = _gas_row(
+        "Guardian", "guardian", "GuardianShareProof",
+        "registerAsGuardianForPolicy", guardian_count, allowance,
+        "DKG share custody registration",
+    )
+    if int(row["gas"]) < allowance:
+        row["gas"] = allowance
+        row["total_gas"] = allowance * int(row["multiplier"])
+        row["exact_sample"] = False
+        row["source"] = "conservative planning allowance"
+    elif row["source"] == "fallback baseline":
+        row["source"] = "conservative planning allowance"
+    row["source"] += "; history-dependent, Guardian uses live RPC estimation"
+    return row
 
 
 def _pre_gas_rows(threshold: int):
