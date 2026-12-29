@@ -16,7 +16,9 @@ from core import do_vaultmesh as VM
 class EscrowDepositGasTests(unittest.TestCase):
     def setUp(self):
         self.owner = Web3.to_checksum_address('0x' + '12' * 20)
-        self.quote = dict(paymentCommitment='0x' + '23' * 32,
+        self.registry = Mock()
+        self.registry.functions.isEligibleVaultKeeper.return_value.call.return_value = True
+        self.quote = dict(vkAddress='0x' + '67' * 20, paymentCommitment='0x' + '23' * 32,
             sizeCommitment='0x' + '34' * 32, linkCommitment='0x' + '45' * 32,
             priceWei=1000, serviceEnd=5000, transferDeadline=2000, quoteValidUntil=300)
         self.fn = Mock()
@@ -34,7 +36,7 @@ class EscrowDepositGasTests(unittest.TestCase):
         self.account = Mock()
         self.account.sign_transaction.return_value = SimpleNamespace(raw_transaction=b'unit-signed')
         patches = [
-            patch.multiple(VM.C, w3=self.w3, vk_escrow=self.escrow, DO=self.owner,
+            patch.multiple(VM.C, w3=self.w3, vk_escrow=self.escrow, DO=self.owner, vault_keeper_registry=self.registry,
                 DO_ACCOUNT=self.account, gas_price_wei=Mock(return_value=1000000)),
             patch.object(VM, 'latest_chain_timestamp', return_value=100),
             patch.object(VM, '_hybrid_bond_wei', return_value=123),
@@ -79,7 +81,17 @@ class EscrowDepositGasTests(unittest.TestCase):
         self.w3.eth.send_raw_transaction.assert_not_called()
         self.assertIn('RPC unavailable', item['escrowDepositError'])
 
+    def test_cached_quote_cannot_fund_during_suspension_or_registry_outage(self):
+        eligibility = self.registry.functions.isEligibleVaultKeeper.return_value.call
+        with patch.object(VM, '_hybrid_escrow_enabled', return_value=True):
+            for result in (False, ConnectionError("registry unavailable")):
+                eligibility.side_effect = [result]
+                self.assertEqual(VM._deposit_escrow_from_quote_info({}, self.quote), '')
+        self.account.sign_transaction.assert_not_called()
+        self.w3.eth.send_raw_transaction.assert_not_called()
+
     def test_existing_matching_deposit_is_recovered_without_a_new_transaction(self):
+        self.registry.functions.isEligibleVaultKeeper.return_value.call.return_value = False
         self.escrow.functions.escrows.return_value.call.return_value = (
             1000, 100, 5000, bytes.fromhex('34' * 32), bytes.fromhex('45' * 32),
             True, 0, 0, '0x' + '00' * 20, self.owner, 2000, 0, 0, 0)

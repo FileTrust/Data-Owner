@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
+from datetime import datetime, timezone
 
 from . import do_config as C
 from . import do_log as L
@@ -133,7 +135,62 @@ def verify_renewal_quote(quote: dict, expected_vk: str = "") -> tuple[bool, str]
         return False, f"renewal quote verification error: {exc}"
 
 
-def extend_escrow(quote: dict) -> tuple[bool, str]:
+def renewal_disclosure(vk_address: str) -> str:
+    """Read the actual restriction for the signing keeper at one chain height.
+
+    No DO address, file or payment identifier is an argument to the registry.
+    The returned text is for local consent only. It never goes in the quote,
+    extension transaction, peer request, journal or a discovery record.
+    """
+    registry = C.vault_keeper_registry
+    if registry is None:
+        raise RuntimeError("registry unavailable")
+    address = C.w3.to_checksum_address(vk_address)
+    header = C.w3.eth.get_block("latest")
+    height, now = int(header["number"]), int(header["timestamp"])
+    functions = registry.functions
+
+    def read(fn):
+        return fn(address).call(block_identifier=height)
+
+    if read(functions.isRegisteredVaultKeeper) is not True:
+        raise RuntimeError("registration unverified")
+    if hasattr(functions, "getSuspensionStatus"):
+        known, protocol, delivered, pending, voluntary, sufficient, _, eligible = read(
+            functions.getSuspensionStatus
+        )
+        if known is not True:
+            raise RuntimeError("suspension status unavailable")
+        until = max(int(protocol), int(delivered))
+        suspended = until > now
+    else:
+        # Legacy deployments also supply an effective suspension getter.
+        # Never interpret a missing status or failed RPC as being unrestricted.
+        suspended = read(functions.isVKSuspended)
+        eligible = read(functions.isEligibleVaultKeeper)
+        if type(suspended) is not bool or type(eligible) is not bool:
+            raise RuntimeError("invalid registry status")
+        until = 0
+        pending, voluntary, sufficient = False, False, None
+    if suspended:
+        status = "SUSPENDED from new business"
+        if until:
+            status += " until " + datetime.fromtimestamp(until, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    else:
+        status = "not currently suspended"
+        if pending:
+            status += ", recovery pending"
+    if voluntary:
+        status += ", voluntarily inactive"
+    if sufficient is False:
+        status += ", below minimum stake"
+    if not eligible and not suspended:
+        status += ", ineligible for new business"
+    return "Existing Vaultkeeper is " + status + ". Only this existing service will be extended."
+
+
+def extend_escrow(quote: dict, *, expected_vk: str = "",
+                  confirm: Callable[[str], bool] | None = None) -> tuple[bool, str]:
     """Park the extra payment for the longer term.
 
     Sends ONLY paymentCommitment, the new end date, the VK's extension
@@ -141,6 +198,20 @@ def extend_escrow(quote: dict) -> tuple[bool, str]:
     """
     if C.vk_escrow is None:
         return False, "VKEscrow is not configured"
+    if not expected_vk:
+        return False, "original registered Vaultkeeper is required for renewal"
+    quote = dict(quote)
+    verified, reason = verify_renewal_quote(quote, expected_vk=expected_vk)
+    if not verified:
+        return False, reason
+    try:
+        disclosure = renewal_disclosure(expected_vk)
+    except Exception:
+        return False, "cannot verify the Vaultkeeper's current suspension status"
+    prompt = (f"{disclosure} Renew until service timestamp {int(quote['newServiceEnd'])} "
+              f"for {int(quote['addedPriceWei'])} wei?")
+    if confirm is None or confirm(prompt) is not True:
+        return False, "Renewal requires explicit DO consent. " + prompt
     payment_commitment = str(quote.get("paymentCommitment", ""))
     added_price = int(quote.get("addedPriceWei", "0") or 0)
     new_service_end = int(quote.get("newServiceEnd", 0) or 0)
@@ -152,6 +223,8 @@ def extend_escrow(quote: dict) -> tuple[bool, str]:
         existing = C.vk_escrow.functions.extensionStatus(pc).call()
         if int(existing[1]) > 0:
             return False, "an extension is already pending for this agreement"
+        if int(existing[4]) != int(quote["currentServiceEnd"]):
+            return False, "service term changed before renewal"
 
         with TM.account_transaction_lock(C.DO):
             nonce = TM.pending_nonce(C.w3, C.DO)
@@ -165,6 +238,16 @@ def extend_escrow(quote: dict) -> tuple[bool, str]:
                 "gas": 250_000,
                 "gasPrice": gas_price,
             })
+            # The DO can leave the prompt open. Refuse a stale consent,
+            # including a transition into or out of a restriction.
+            if min(int(quote["quoteValidUntil"]), confirm_by) <= latest_chain_timestamp():
+                return False, "renewal quote expired before signing"
+            try:
+                current = renewal_disclosure(expected_vk)
+            except Exception:
+                return False, "cannot recheck the Vaultkeeper's current suspension status"
+            if current != disclosure:
+                return False, "Vaultkeeper status changed. Review the renewal again. " + current
             signed = C.DO_ACCOUNT.sign_transaction(tx)
             tx_hash = C.w3.eth.send_raw_transaction(signed.raw_transaction)
             receipt = C.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)
@@ -221,9 +304,9 @@ def extension_state(payment_commitment: str) -> dict:
     }
 
 
-def wait_for_confirmation(payment_commitment: str, timeout_seconds: int = 180) -> tuple[bool, str]:
-    """Poll until the VK confirms the renewal, or the window closes."""
-    target_end = 0
+def wait_for_confirmation(payment_commitment: str, timeout_seconds: int = 180, *,
+                          target_end: int = 0) -> tuple[bool, str]:
+    """A fast confirmation may already have cleared the pending term on the first read."""
     deadline = time.time() + timeout_seconds
     while time.time() < deadline:
         state = extension_state(payment_commitment)
@@ -278,7 +361,8 @@ def reclaim_extension(payment_commitment: str) -> tuple[bool, str]:
 
 
 def renew_piece(peer: str, payment_commitment: str, extra_days: int,
-                expected_vk: str = "") -> tuple[bool, str]:
+                expected_vk: str = "", *,
+                confirm: Callable[[str], bool] | None = None) -> tuple[bool, str]:
     """Full renewal for one piece: quote, verify, park funds, await confirmation.
 
     Returns (ok, reason). On a VK no-show the parked funds are reclaimed here so
@@ -289,6 +373,8 @@ def renew_piece(peer: str, payment_commitment: str, extra_days: int,
     if C.vk_escrow is None:
         return False, "VKEscrow is not configured"
 
+    if not expected_vk:
+        return False, "original registered Vaultkeeper is required for renewal"
     current = extension_state(payment_commitment)
     if current["serviceEnd"] <= 0:
         return False, "no escrow found for this commitment"
@@ -298,19 +384,19 @@ def renew_piece(peer: str, payment_commitment: str, extra_days: int,
     if not quote:
         return False, "VK did not quote a renewal"
 
-    ok, reason = verify_renewal_quote(quote, expected_vk=expected_vk)
+    try:
+        if (_bytes32(quote["paymentCommitment"], "paymentCommitment") !=
+                _bytes32(payment_commitment, "paymentCommitment")
+                or int(quote["currentServiceEnd"]) != current["serviceEnd"]
+                or int(quote["newServiceEnd"]) != new_service_end):
+            return False, "renewal quote does not match the requested agreement and term"
+    except (KeyError, TypeError, ValueError):
+        return False, "invalid renewal quote"
+    ok, reason = extend_escrow(quote, expected_vk=expected_vk, confirm=confirm)
     if not ok:
         return False, reason
-    L.log(
-        f"[renewal] VK quoted {quote['addedPriceWei']} wei for "
-        f"{extra_days} more day(s), new end {quote['newServiceEnd']}"
-    )
 
-    ok, reason = extend_escrow(quote)
-    if not ok:
-        return False, reason
-
-    ok, reason = wait_for_confirmation(payment_commitment)
+    ok, reason = wait_for_confirmation(payment_commitment, target_end=new_service_end)
     if ok:
         return True, reason
 

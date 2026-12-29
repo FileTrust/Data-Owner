@@ -984,10 +984,10 @@ def _vk_row_from_directory(entry: dict, min_vk_stake: int, current_piece_size: i
     suspended = bool(suspended_until and suspended_until > now)
     eligible = bool(active and stake_wei >= min_vk_stake and not suspended and capacity_suitable)
     reason = ""
-    if not active:
-        reason = "inactive"
-    elif suspended:
+    if suspended:
         reason = "suspended"
+    elif not active:
+        reason = "inactive"
     elif stake_wei < min_vk_stake:
         reason = f"stake below minimum ({stake_wei} < {min_vk_stake})"
     elif not capacity_suitable:
@@ -1290,11 +1290,13 @@ def _verify_vk_before_paying(
         if not bool(registry.functions.isAdmissionOpen(checksum).call()):
             # isAdmissionOpen is the registry's own rule: active, unsuspended,
             # minimum stake, admission not closed.
+            if hasattr(registry.functions, "isVKSuspended") and registry.functions.isVKSuspended(checksum).call() is True:
+                return False, "suspended"
             vk = registry.functions.getVaultKeeper(checksum).call()
-            if not bool(vk[3]):
-                return False, "inactive"
             if int(vk[6]) > int(time.time()):
                 return False, "suspended"
+            if not bool(vk[3]):
+                return False, "inactive"
             return False, "admission closed"
         chain = _vk_row_from_directory(
             _vk_entry_from_chain(checksum),
