@@ -1543,9 +1543,8 @@ def vaultmesh_store_piece(
         payment_commitment = str(item_escrow.get("paymentCommitment", "") or "")
         if not quote_info:
             quote_info = job.get("quoteInfo") if isinstance(job.get("quoteInfo"), dict) else None
-        if not payment_commitment:
-            check_vk_admission_for_new_store(peer, file_size, vk_expected_address)
         if not payment_commitment and not quote_info:
+            check_vk_admission_for_new_store(peer, file_size, vk_expected_address)
             quote = _get_quote(
                 peer, file_size, int(service_end or 0), str(job["transferId"]),
                 refusal=quote_refusal,
@@ -2314,21 +2313,17 @@ def check_vk_admission_for_new_store(peer: str, piece_size: int, vk_expected_add
     """Raise TransferPending when a VK must not accept a new escrow deposit."""
     vk_addr = _resolve_vk_address(peer, vk_expected_address)
 
-    registry_checked = False
-    if vk_addr and C.vault_keeper_registry is not None:
+    # Directory/peer capacity is advisory. Never let a cached positive or
+    # a failed on-chain read override the current registry decision.
+    registry_checked = C.vault_keeper_registry is not None
+    if registry_checked:
         try:
             checksum = C.w3.to_checksum_address(vk_addr)
-            if hasattr(C.vault_keeper_registry.functions, "isAdmissionOpen"):
-                registry_open = bool(
-                    C.vault_keeper_registry.functions.isAdmissionOpen(checksum).call()
-                )
-                registry_checked = True
-                if not registry_open:
-                    raise XFER.TransferPending("VK admission closed on VaultKeeperRegistry")
-        except XFER.TransferPending:
-            raise
+            registry_open = C.vault_keeper_registry.functions.isAdmissionOpen(checksum).call()
         except Exception as exc:
-            L.log(f"[admission] registry check unavailable for {vk_addr[:10]}...: {exc}")
+            raise XFER.TransferPending("VK admission unavailable on VaultKeeperRegistry") from exc
+        if registry_open is not True:
+            raise XFER.TransferPending("VK admission closed on VaultKeeperRegistry")
 
     info = get_vk_info(peer)
     if not info:
@@ -3030,6 +3025,18 @@ def _vk_storage_price_wei(fee_su_per_gb_day: int, size_bytes: int, duration_days
     return (numerator + denominator - 1) // denominator
 
 
+def _require_funding_eligibility(quote_info: dict) -> None:
+    # A reservation may use the last capacity margin, so check effective
+    # eligibility here, not availability for another piece. A funded escrow
+    # is recovered before this check, even during a restriction.
+    registry = C.vault_keeper_registry
+    if registry is None or not quote_info.get("vkAddress"):
+        raise RuntimeError("VK eligibility cannot be verified for new funding")
+    address = C.w3.to_checksum_address(quote_info["vkAddress"])
+    if registry.functions.isEligibleVaultKeeper(address).call() is not True:
+        raise RuntimeError("VK admission closed by registry before funding")
+
+
 def _deposit_escrow_from_quote_info(item: dict, quote_info: dict) -> str:
     payment_commitment = quote_info["paymentCommitment"]
     try:
@@ -3139,6 +3146,7 @@ def _deposit_escrow_from_quote_info(item: dict, quote_info: dict) -> str:
                 "gas": gas_est + 80_000,
                 "gasPrice": gas_price,
             })
+            _require_funding_eligibility(quote_info)
             signed = C.DO_ACCOUNT.sign_transaction(tx)
             tx_hash = C.w3.eth.send_raw_transaction(signed.raw_transaction)
             receipt_tx = C.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)
@@ -3422,6 +3430,8 @@ def _deposit_escrow_batch(quote_items: list[dict]) -> bool:
                 "gas": gas_est + 80_000,
                 "gasPrice": gas_price,
             })
+            for entry in valid:
+                _require_funding_eligibility(entry["quoteInfo"])
             signed = C.DO_ACCOUNT.sign_transaction(tx)
             tx_hash = C.w3.eth.send_raw_transaction(signed.raw_transaction)
             receipt_tx = C.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)

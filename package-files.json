@@ -302,8 +302,8 @@
     },
     "core/do_network.py": {
       "mode": 420,
-      "sha256": "e738c1a74f3521e5ed17a485d62aace4f833202ba7d1c72cd2f2bdad4fd4cd03",
-      "size": 132209
+      "sha256": "1478a1746a4cb5707b3ee2ab70ae4ad3a46621e919ac267963f1a1e7a81d19e2",
+      "size": 132374
     },
     "core/do_panels.py": {
       "mode": 420,
@@ -342,8 +342,8 @@
     },
     "core/do_renewal.py": {
       "mode": 420,
-      "sha256": "4b2e93e21bb9ec1d370de5da14aa2bfb24fda87cb32045dd9928b6d1eb80c6c9",
-      "size": 13116
+      "sha256": "20dbaf9926493269634f76994e5f0b8c7ed8d4b45fd74d7dea343a7bb5d9c1f6",
+      "size": 17569
     },
     "core/do_rpc.py": {
       "mode": 420,
@@ -397,8 +397,8 @@
     },
     "core/do_vaultmesh.py": {
       "mode": 420,
-      "sha256": "282e8d7f1a99275c7b5be4dbe4d2c1bc14ffd7fed6e3c66c99f4c8defc138509",
-      "size": 182564
+      "sha256": "4ed1fabda3a90fbfe7aa7d30dd3c53669d90cdbb522cbe033e050fa4afbdf2e8",
+      "size": 183274
     },
     "core/ft_desktop_lifecycle.py": {
       "mode": 420,
